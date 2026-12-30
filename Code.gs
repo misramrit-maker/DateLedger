@@ -11,7 +11,7 @@ function doPost(e) {
     }
     // Add the headings if they're missing, without overwriting any dates
     const headings = ['ID', 'Name', 'Day', 'Month', 'Added by', 'Type'];
-    if (sheet.getRange('A1').getValue() !== 'ID' && sheet.getLastRow() > 0) sheet.insertRowBefore(1);
+    if (String(sheet.getRange('A1').getValue()).trim().toUpperCase() !== 'ID' && sheet.getLastRow() > 0) sheet.insertRowBefore(1);
     sheet.getRange('A1:F1').setValues([headings]).setFontWeight('bold');
     sheet.setFrozenRows(1);
 
@@ -21,10 +21,11 @@ function doPost(e) {
     const text = t => "'" + t;
     // An account is just a name; capitals and extra spaces don't matter
     const account = n => String(n).trim().replace(/\s+/g, ' ').toLowerCase();
-    // Accept "March", "march" or "Mar" when someone types in the Sheet
+    // Accept "March", "mar", "Sept" or 3 when someone types in the Sheet
     const monthNumber = v => {
       const t = String(v).trim().toLowerCase();
-      return months.findIndex(m => m.toLowerCase() === t || m.slice(0, 3).toLowerCase() === t);
+      if (/^\d+$/.test(t)) return t >= 1 && t <= 12 ? Number(t) - 1 : -1;
+      return t.length < 3 ? -1 : months.findIndex(m => m.toLowerCase().indexOf(t) === 0);
     };
 
     const user = account(data.user || '');
@@ -40,10 +41,12 @@ function doPost(e) {
         sheet.appendRow([p.id, text(p.name), p.day, months[p.month], text(data.user), type]);
       }
     } else if (data.action === 'dlremove') {
-      const row = ids.indexOf(data.id);
-      if (row > 0 && account(rows[row][4]) === user) sheet.deleteRow(row + 1);
+      // Match the account too, in case a row was copied along with its ID
+      const row = rows.findIndex((r, i) => i > 0 && String(r[0]) === data.id && account(r[4]) === user);
+      if (row > 0) sheet.deleteRow(row + 1);
     } else if (data.action === 'dllist') {
       result.people = [];
+      const seen = {};
       rows.forEach((r, i) => {
         if (i === 0) return;
         // Move dates saved by an early version of the app into this account
@@ -51,11 +54,15 @@ function doPost(e) {
           sheet.getRange('E' + (i + 1)).setValues([[text(data.user)]]);
           r[4] = data.user;
         }
-        const name = String(r[1]).trim(), day = Number(r[2]), month = monthNumber(r[3]);
+        // A copied row has the same ID as the original, so give it its own
+        const copy = r[0] !== '' && seen[r[0]];
+        seen[r[0]] = true;
+        const name = String(r[1]).trim(), month = monthNumber(r[3]);
+        const day = Number(String(r[2]).trim().replace(/(st|nd|rd|th)$/i, ''));
         if (account(r[4]) !== user || !name || month === -1) return;
         if (!Number.isInteger(day) || day < 1 || day > new Date(2000, month + 1, 0).getDate()) return;
         // A row typed straight into the Sheet gets an ID, so the app can remove it
-        if (!r[0]) {
+        if (!r[0] || copy) {
           r[0] = Utilities.getUuid();
           sheet.getRange('A' + (i + 1)).setValues([[r[0]]]);
         }
