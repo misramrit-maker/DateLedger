@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BirthdayBook</title>
+<title>DateLedger</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@600&display=swap">
 <style>
 :root{--bg:#dbeafe;--ink:#1e4e8c}
@@ -50,10 +50,14 @@ li button{background:#eee;color:#1d1d24;padding:6px 10px}
 @media (prefers-reduced-motion:reduce){body{transition:none}#sync.syncing i{animation-duration:2.5s}}
 #alerts{color:#ff0000;font-weight:700;margin:0 0 12px;overflow-wrap:anywhere}
 #alerts:empty{display:none}
+#kinds{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:0 0 12px}
+#kinds button{background:#fff;color:#1d1d24;border-color:var(--ink);padding:9px}
+#kinds button[aria-selected="true"]{background:var(--ink);color:#fff;font-weight:700}
+h2.slot{flex:0 0 100%;margin:0;font-size:18px;color:var(--ink)}
 </style>
 </head>
 <body>
-<div class="wrap"><header><span class="brand">BirthdayBook</span><span class="credit">Developed by Arjun</span><button type="button" id="sync" aria-live="polite" hidden><i></i><span></span></button></header>
+<div class="wrap"><header><span class="brand">DateLedger</span><span class="credit">Developed by Arjun</span><button type="button" id="sync" aria-live="polite" hidden><i></i><span></span></button></header>
 <form id="login" hidden>
   <h2>Welcome</h2>
   <div>Enter your name to make an account or to get back into yours. No email needed.</div>
@@ -65,25 +69,43 @@ li button{background:#eee;color:#1d1d24;padding:6px 10px}
 <div id="alerts" role="status"></div>
 <nav id="tabs" role="tablist" aria-label="Months"></nav>
 <h1 id="title"></h1>
+<div id="kinds" role="tablist" aria-label="Type of date">
+  <button type="button" role="tab" data-kind="birthday">Birthdays</button>
+  <button type="button" role="tab" data-kind="anniversary">Anniversaries</button>
+</div>
 <form id="form">
-  <label class="n">Name<input id="name" maxlength="60" required></label>
+  <h2 class="slot" id="slot"></h2>
+  <label class="n"><span id="nameLabel">Name</span><input id="name" maxlength="60" required></label>
   <label class="s">Day<input id="day" type="number" min="1" max="31" required></label>
   <label class="s">Month<select id="month"></select></label>
   <button class="add" id="add" disabled>Add birthday</button>
 </form>
-<p id="msg" role="status">Loading your birthdays…</p>
+<p id="msg" role="status">Loading your dates…</p>
 <ul id="list"></ul>
 </main></div>
 <script>
 // ▼▼▼ PASTE YOUR GOOGLE APPS SCRIPT WEB APP URL BETWEEN THE QUOTES ▼▼▼
-const Sync_URL = "https://script.google.com/macros/s/AKfycbw_djAigFcncFA7QKTxPeqAx43S_cXTQvaenVclOl5aZzK5_nkB4MtY35HL8w3QiU6IDQ/exec";
+const Sync_URL = "";
 // ▲▲▲ It ends in /exec ▲▲▲
 
 const M=["January","February","March","April","May","June","July","August","September","October","November","December"];
 const C=[["#dbeafe","#1e4e8c"],["#fce1ec","#9d2458"],["#dcf5e3","#1d6b39"],["#fdf3c4","#755500"],["#ece3fb","#5a2e99"],["#d5f3f1","#0f6461"],["#ffe3d3","#9a3f10"],["#fddcdc","#9b2222"],["#eaf3cc","#526312"],["#fbe8cc","#86500a"],["#e9e0da","#6b4430"],["#dfe3f8","#303c96"]];
 const $=i=>document.getElementById(i);
 const KEY="birthday-book";
-let cur=new Date().getMonth(),people=[],store=null;
+let cur=new Date().getMonth(),people=[],store=null,kind="birthday";
+const WORD={birthday:["birthday","birthdays"],anniversary:["anniversary","anniversaries"]};
+// Anything saved before anniversaries existed is a birthday
+const typeOf=p=>p.type==="anniversary"?"anniversary":"birthday";
+
+function setKind(k){
+  if(k!==kind)$("name").value=$("day").value="";
+  kind=k;
+  document.querySelectorAll("#kinds button").forEach(b=>b.setAttribute("aria-selected",b.dataset.kind===k));
+  $("slot").textContent=k==="birthday"?"Add a birthday":"Add an anniversary";
+  $("nameLabel").textContent=k==="birthday"?"Name":"Name or names";
+  $("add").textContent="Add "+WORD[k][0];
+  render();
+}
 
 M.forEach((m,i)=>{
   const b=document.createElement("button");
@@ -116,16 +138,16 @@ function daysUntil(p){
 }
 
 function alerts(){
-  const lines=people.map(p=>({name:p.name,days:daysUntil(p)}))
+  const lines=people.map(p=>({name:p.name,type:typeOf(p),days:daysUntil(p)}))
     .filter(p=>p.days<=ALERT_DAYS).sort((a,b)=>a.days-b.days)
-    .map(p=>"Alert: "+p.name+"'s birthday is "+(p.days===0?"today":"in "+p.days+(p.days===1?" day":" days")));
+    .map(p=>"Alert: "+p.name+"'s "+p.type+" is "+(p.days===0?"today":"in "+p.days+(p.days===1?" day":" days")));
   // Only redraw when the text changes, so screen readers aren't interrupted
   if($("alerts").innerText!==lines.join("\n"))$("alerts").replaceChildren(...lines.map(t=>{const d=document.createElement("div");d.textContent=t;return d}));
 }
 
 function render(){
   alerts();
-  const rows=people.filter(p=>p.month===cur).sort((a,b)=>a.day-b.day||a.name.localeCompare(b.name));
+  const rows=people.filter(p=>p.month===cur&&typeOf(p)===kind).sort((a,b)=>a.day-b.day||a.name.localeCompare(b.name));
   $("list").replaceChildren(...rows.map(p=>{
     const li=document.createElement("li"),d=document.createElement("span"),w=document.createElement("span"),s=document.createElement("small"),x=document.createElement("button");
     d.className="day";d.textContent=p.day;
@@ -138,18 +160,18 @@ function render(){
     };
     li.append(d,w,x);return li;
   }));
-  if(store)$("msg").textContent=rows.length?"":"No birthdays in "+M[cur]+" yet.";
+  if(store)$("msg").textContent=rows.length?"":"No "+WORD[kind][1]+" in "+M[cur]+" yet.";
 }
 
 $("form").onsubmit=async e=>{
   e.preventDefault();
-  const name=$("name").value.trim(),day=+$("day").value,month=+$("month").value;
+  const name=$("name").value.trim(),day=+$("day").value,month=+$("month").value,type=kind;
   const max=new Date(2000,month+1,0).getDate();
   if(!name){$("msg").textContent="Enter a name.";return}
   if(!Number.isInteger(day)||day<1||day>max){$("msg").textContent=M[month]+" has "+max+" days.";return}
   $("add").disabled=true;
   try{
-    await store.add({name,day,month});
+    await store.add({name,day,month,type});
     $("name").value=$("day").value="";
     show(month);
   }catch(err){$("msg").textContent="Couldn't save it. Please try again."}
@@ -179,7 +201,7 @@ async function send(op){
   const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),30000);
   try{
     // text/plain avoids a preflight request, which Apps Script can't answer
-    const res=await fetch(Sync_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({...op,action:"my"+op.action,user:op.user||USER,device:DEVICE}),signal:stop.signal});
+    const res=await fetch(Sync_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({...op,action:"dl"+op.action,user:op.user||USER,device:DEVICE}),signal:stop.signal});
     const out=await res.json();
     if(!res.ok||out.ok!==true)throw new Error("Sheet refused the request");
     return out;
@@ -266,6 +288,8 @@ addEventListener("storage",()=>{if(USER){people=read(cacheKey());render()}});
 setInterval(()=>{if(!document.hidden){alerts();sync()}},30000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)sync()});
 
+document.querySelectorAll("#kinds button").forEach(b=>b.onclick=()=>setKind(b.dataset.kind));
+setKind("birthday");
 show(cur);
 signIn(localStorage.getItem(KEY+"-signed-in")||"");
 </script>
