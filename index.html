@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BirthdayBook</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@600&display=swap">
+<style>
+:root{--bg:#dbeafe;--ink:#1e4e8c}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:#1d1d24;font:16px/1.45 system-ui,sans-serif;transition:background .3s}
+.wrap{max-width:720px;margin:0 auto;padding:16px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin-bottom:18px}
+.brand{font-size:28px;font-weight:700}
+.credit{font-weight:500;font-size:15px;color:var(--ink)}
+#sync{margin-left:auto;align-self:center;display:flex;align-items:center;gap:8px;background:none;border:0;padding:4px 0;font:600 15px/1.2 Barlow,system-ui,sans-serif}
+#sync i{width:14px;height:14px;border-radius:50%;background:currentColor}
+#sync.syncing{color:#e3a008}
+#sync.syncing i{width:20px;height:20px;background:none;border:3px solid currentColor;border-top-color:transparent;animation:spin .8s linear infinite}
+#sync.failed{color:#c62828}
+#sync.failed i{display:none}
+#sync.synced{color:#1b7f3a}
+@keyframes spin{to{transform:rotate(360deg)}}
+[hidden]{display:none!important}
+#login{display:block;background:#fff;border-radius:12px;padding:20px}
+#login h2{margin:0 0 4px;color:var(--ink)}
+#login label{margin:12px 0;font-size:14px}
+#account{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 0 12px;overflow-wrap:anywhere}
+#out{background:#fff;color:#1d1d24;border-color:var(--ink);padding:5px 12px;white-space:nowrap}
+nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:6px}
+button,input,select{font:inherit;border-radius:8px}
+button{cursor:pointer;border:2px solid transparent}
+nav button{padding:8px 4px;color:#1d1d24}
+nav button[aria-selected="true"]{border-color:var(--ink);font-weight:700}
+h1{color:var(--ink);margin:22px 0 10px}
+form,li{background:#fff;border-radius:12px}
+form{display:flex;flex-wrap:wrap;gap:10px;padding:14px;align-items:end}
+label{display:flex;flex-direction:column;font-size:13px;gap:3px}
+input,select{padding:8px;border:1px solid #999;background:#fff;color:#1d1d24;width:100%}
+.n{flex:2 1 180px}.s{flex:1 1 80px}
+.add{background:var(--ink);color:#fff;padding:9px 18px}
+button:disabled{opacity:.5}
+#msg{min-height:1.4em;margin:8px 2px}
+ul{list-style:none;padding:0;margin:0}
+li{display:flex;align-items:center;gap:12px;padding:10px 14px;margin-bottom:8px}
+.day{font-size:24px;font-weight:700;color:var(--ink);min-width:36px;text-align:center}
+.who{flex:1;overflow-wrap:anywhere}
+.who small{display:block;color:#555}
+li button{background:#eee;color:#1d1d24;padding:6px 10px}
+@media (prefers-reduced-motion:reduce){body{transition:none}#sync.syncing i{animation-duration:2.5s}}
+#alerts{color:#ff0000;font-weight:700;margin:0 0 12px;overflow-wrap:anywhere}
+#alerts:empty{display:none}
+</style>
+</head>
+<body>
+<div class="wrap"><header><span class="brand">BirthdayBook</span><span class="credit">Developed by Arjun</span><button type="button" id="sync" aria-live="polite" hidden><i></i><span></span></button></header>
+<form id="login" hidden>
+  <h2>Welcome</h2>
+  <div>Enter your name to make an account or to get back into yours. No email needed.</div>
+  <label>Your name<input id="who" maxlength="40" required autocomplete="name"></label>
+  <button class="add">Continue</button>
+</form>
+<main hidden>
+<div id="account"><span>Signed in as <b id="me"></b></span><button type="button" id="out">Switch account</button></div>
+<div id="alerts" role="status"></div>
+<nav id="tabs" role="tablist" aria-label="Months"></nav>
+<h1 id="title"></h1>
+<form id="form">
+  <label class="n">Name<input id="name" maxlength="60" required></label>
+  <label class="s">Day<input id="day" type="number" min="1" max="31" required></label>
+  <label class="s">Month<select id="month"></select></label>
+  <button class="add" id="add" disabled>Add birthday</button>
+</form>
+<p id="msg" role="status">Loading your birthdays…</p>
+<ul id="list"></ul>
+</main></div>
+<script>
+// ▼▼▼ PASTE YOUR GOOGLE APPS SCRIPT WEB APP URL BETWEEN THE QUOTES ▼▼▼
+const Sync_URL = "https://script.google.com/macros/s/AKfycbw_djAigFcncFA7QKTxPeqAx43S_cXTQvaenVclOl5aZzK5_nkB4MtY35HL8w3QiU6IDQ/exec";
+// ▲▲▲ It ends in /exec ▲▲▲
+
+const M=["January","February","March","April","May","June","July","August","September","October","November","December"];
+const C=[["#dbeafe","#1e4e8c"],["#fce1ec","#9d2458"],["#dcf5e3","#1d6b39"],["#fdf3c4","#755500"],["#ece3fb","#5a2e99"],["#d5f3f1","#0f6461"],["#ffe3d3","#9a3f10"],["#fddcdc","#9b2222"],["#eaf3cc","#526312"],["#fbe8cc","#86500a"],["#e9e0da","#6b4430"],["#dfe3f8","#303c96"]];
+const $=i=>document.getElementById(i);
+const KEY="birthday-book";
+let cur=new Date().getMonth(),people=[],store=null;
+
+M.forEach((m,i)=>{
+  const b=document.createElement("button");
+  b.textContent=m;b.style.background=C[i][0];b.style.borderColor=C[i][1]+"55";b.role="tab";
+  b.onclick=()=>show(i);
+  $("tabs").append(b);
+  $("month").add(new Option(m,i));
+});
+
+function show(i){
+  cur=i;
+  document.documentElement.style.setProperty("--bg",C[i][0]);
+  document.documentElement.style.setProperty("--ink",C[i][1]);
+  [...$("tabs").children].forEach((b,j)=>{b.setAttribute("aria-selected",j===i);b.style.borderColor=j===i?C[j][1]:C[j][1]+"55"});
+  $("title").textContent=M[i];
+  $("month").value=i;
+  render();
+}
+
+// How many days ahead an alert appears
+const ALERT_DAYS=7;
+
+function daysUntil(p){
+  const n=new Date(),today=Date.UTC(n.getFullYear(),n.getMonth(),n.getDate());
+  // 29 February is marked on 28 February in other years
+  const on=y=>Date.UTC(y,p.month,Math.min(p.day,new Date(y,p.month+1,0).getDate()));
+  let next=on(n.getFullYear());
+  if(next<today)next=on(n.getFullYear()+1);
+  return Math.round((next-today)/86400000);
+}
+
+function alerts(){
+  const lines=people.map(p=>({name:p.name,days:daysUntil(p)}))
+    .filter(p=>p.days<=ALERT_DAYS).sort((a,b)=>a.days-b.days)
+    .map(p=>"Alert: "+p.name+"'s birthday is "+(p.days===0?"today":"in "+p.days+(p.days===1?" day":" days")));
+  // Only redraw when the text changes, so screen readers aren't interrupted
+  if($("alerts").innerText!==lines.join("\n"))$("alerts").replaceChildren(...lines.map(t=>{const d=document.createElement("div");d.textContent=t;return d}));
+}
+
+function render(){
+  alerts();
+  const rows=people.filter(p=>p.month===cur).sort((a,b)=>a.day-b.day||a.name.localeCompare(b.name));
+  $("list").replaceChildren(...rows.map(p=>{
+    const li=document.createElement("li"),d=document.createElement("span"),w=document.createElement("span"),s=document.createElement("small"),x=document.createElement("button");
+    d.className="day";d.textContent=p.day;
+    w.className="who";w.textContent=p.name;
+    s.textContent=p.day+" "+M[p.month];w.append(s);
+    x.textContent="Remove";
+    x.onclick=async()=>{
+      if(x.textContent==="Remove"){x.textContent="Tap again to remove";setTimeout(()=>x.textContent="Remove",4000);return}
+      try{await store.remove(p.id)}catch(e){$("msg").textContent="Couldn't remove it. Please try again."}
+    };
+    li.append(d,w,x);return li;
+  }));
+  if(store)$("msg").textContent=rows.length?"":"No birthdays in "+M[cur]+" yet.";
+}
+
+$("form").onsubmit=async e=>{
+  e.preventDefault();
+  const name=$("name").value.trim(),day=+$("day").value,month=+$("month").value;
+  const max=new Date(2000,month+1,0).getDate();
+  if(!name){$("msg").textContent="Enter a name.";return}
+  if(!Number.isInteger(day)||day<1||day>max){$("msg").textContent=M[month]+" has "+max+" days.";return}
+  $("add").disabled=true;
+  try{
+    await store.add({name,day,month});
+    $("name").value=$("day").value="";
+    show(month);
+  }catch(err){$("msg").textContent="Couldn't save it. Please try again."}
+  $("add").disabled=false;
+};
+
+const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+function ready(s){store=s;$("add").disabled=false;render()}
+
+// Changes wait in a queue until the Sheet confirms them, so nothing is lost offline.
+const QKEY=KEY+"-queue";
+const read=k=>{try{return JSON.parse(localStorage.getItem(k))||[]}catch(e){return[]}};
+const write=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
+let busy=false,failed=false,loaded=false,USER="";
+
+// The ID an earlier version used for this device, so its birthdays move to your account
+const DEVICE=localStorage.getItem(KEY+"-me")||"";
+const account=n=>n.trim().replace(/\s+/g," ").toLowerCase();
+const cacheKey=()=>KEY+"-user-"+account(USER);
+
+function status(state,text){
+  $("sync").className=state;
+  $("sync").lastChild.textContent=text;
+}
+
+async function send(op){
+  const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),30000);
+  try{
+    // text/plain avoids a preflight request, which Apps Script can't answer
+    const res=await fetch(Sync_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({...op,action:"my"+op.action,user:op.user||USER,device:DEVICE}),signal:stop.signal});
+    const out=await res.json();
+    if(!res.ok||out.ok!==true)throw new Error("Sheet refused the request");
+    return out;
+  }finally{clearTimeout(timer)}
+}
+
+// Show this account's list, plus any changes still waiting to be sent
+function apply(list){
+  for(const op of read(QKEY)){
+    if(op.user&&account(op.user)!==account(USER))continue;
+    if(op.action==="remove")list=list.filter(p=>p.id!==op.id);
+    else if(!list.some(p=>p.id===op.person.id))list.push(op.person);
+  }
+  write(cacheKey(),list);
+  if(JSON.stringify(list)!==JSON.stringify(people)){people=list;render()}
+}
+
+async function sync(){
+  if(!USER)return;
+  if(!Sync_URL){status("failed","Sync failed");return}
+  if(busy)return;
+  busy=true;
+  if(!loaded||failed||read(QKEY).length)status("syncing","Syncing to Sheets");
+  failed=false;
+  try{
+    let again=true;
+    while(again){
+      let op;
+      while((op=read(QKEY)[0])){
+        status("syncing","Syncing to Sheets");
+        await send(op);
+        write(QKEY,read(QKEY).filter(o=>o.qid!==op.qid));
+      }
+      const who=USER,out=await send({action:"list"});
+      if(!Array.isArray(out.people))throw new Error("Old Sheet script");
+      // If the account was switched while waiting, ask again for the new one
+      if(who===USER&&who)apply(out.people);
+      again=!!USER&&(who!==USER||read(QKEY).length>0);
+    }
+    loaded=true;
+    status("synced","Synced to Sheets");
+  }catch(e){failed=true;status("failed","Sync failed")}
+  busy=false;
+}
+
+function change(next,op){
+  write(QKEY,[...read(QKEY),{...op,user:USER,qid:newId()}]);
+  write(cacheKey(),next);
+  people=next;render();sync();
+}
+
+function signIn(name){
+  USER=name.trim().replace(/\s+/g," ");
+  if(!USER)return signOut();
+  localStorage.setItem(KEY+"-signed-in",USER);
+  $("me").textContent=USER;
+  // "Switch account" only once a second account has been used on this device
+  const used=read(KEY+"-accounts");
+  if(!used.includes(account(USER)))write(KEY+"-accounts",[...used,account(USER)]);
+  $("out").textContent=read(KEY+"-accounts").length>1?"Switch account":"Sign out";
+  $("login").hidden=true;document.querySelector("main").hidden=false;$("sync").hidden=false;
+  loaded=false;
+  people=read(cacheKey());
+  ready({
+    add:async p=>{const person={...p,id:newId()};change([...read(cacheKey()),person],{action:"add",person})},
+    remove:async id=>change(read(cacheKey()).filter(p=>p.id!==id),{action:"remove",id})
+  });
+  sync();
+}
+
+function signOut(){
+  USER="";people=[];
+  localStorage.removeItem(KEY+"-signed-in");
+  $("name").value=$("day").value=$("who").value="";
+  $("login").hidden=false;document.querySelector("main").hidden=true;$("sync").hidden=true;
+}
+
+$("login").onsubmit=e=>{e.preventDefault();signIn($("who").value)};
+$("out").onclick=signOut;
+$("sync").onclick=sync;
+addEventListener("online",sync);
+addEventListener("offline",()=>{if(Sync_URL){failed=true;status("failed","Sync failed")}});
+addEventListener("storage",()=>{if(USER){people=read(cacheKey());render()}});
+setInterval(()=>{if(!document.hidden){alerts();sync()}},30000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)sync()});
+
+show(cur);
+signIn(localStorage.getItem(KEY+"-signed-in")||"");
+</script>
+</body>
+</html>
